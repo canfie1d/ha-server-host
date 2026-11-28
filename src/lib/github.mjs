@@ -7,7 +7,20 @@ import { pipeline } from 'node:stream/promises';
 const API = (process.env.HOST_GITHUB_API || 'https://api.github.com').replace(/\/+$/, '');
 const UA = 'ha-server-host';
 // The asset each server's CI attaches to a release, with an optional "<asset>.sha256" beside it.
+// A repo that ships several servers names each bundle "<bundle>-bundle-linux-x64.tar.gz", and the
+// server is added as owner/repo#<bundle>.
 export const BUNDLE_ASSET = 'bundle-linux-x64.tar.gz';
+export const assetName = (bundle) => (bundle ? `${bundle}-${BUNDLE_ASSET}` : BUNDLE_ASSET);
+const BUNDLE_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
+
+/** { repo, bundle } from "owner/repo" or "owner/repo#bundle" (also as a github.com URL). */
+export function parseSource(input) {
+  const s = String(input || '').trim();
+  const hash = s.lastIndexOf('#');
+  const bundle = hash === -1 ? null : s.slice(hash + 1);
+  if (bundle !== null && !BUNDLE_RE.test(bundle)) throw new Error('After "#", give the bundle name: lowercase letters, digits and "-"');
+  return { repo: parseRepo(hash === -1 ? s : s.slice(0, hash)), bundle };
+}
 const MAX_BUNDLE_BYTES = 1024 ** 3;
 
 /** "owner/repo" from owner/repo, a github.com URL or a git@github.com address. */
@@ -25,7 +38,8 @@ function headers(token, accept = 'application/vnd.github+json') {
 }
 
 /** The latest published (non-draft, non-prerelease) release and its bundle asset. */
-export async function latestRelease(repo, token) {
+export async function latestRelease(repo, token, bundle = null) {
+  const wanted = assetName(bundle);
   const res = await fetch(`${API}/repos/${repo}/releases/latest`, {
     headers: headers(token),
     signal: AbortSignal.timeout(20_000),
@@ -37,9 +51,9 @@ export async function latestRelease(repo, token) {
   if (!res.ok) throw new Error(`GitHub returned HTTP ${res.status} for ${repo}`);
   const r = await res.json();
   const assets = Array.isArray(r.assets) ? r.assets : [];
-  const asset = assets.find((a) => a.name === BUNDLE_ASSET);
-  if (!asset) throw new Error(`Release ${r.tag_name} of ${repo} has no ${BUNDLE_ASSET} asset`);
-  const sum = assets.find((a) => a.name === `${BUNDLE_ASSET}.sha256`);
+  const asset = assets.find((a) => a.name === wanted);
+  if (!asset) throw new Error(`Release ${r.tag_name} of ${repo} has no ${wanted} asset`);
+  const sum = assets.find((a) => a.name === `${wanted}.sha256`);
   const pick = (a) => ({ name: a.name, size: a.size, url: a.url });
   return {
     tag: r.tag_name,

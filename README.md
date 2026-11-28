@@ -123,6 +123,7 @@ A fuller one:
 | `mcp.path` | no | Where the server's MCP endpoint lives, shown on its page. |
 | `hostnames` | no | Default public hostnames. They can be changed on the server's page. |
 | `hostSettings` | no | Shared values from the Host page to pass in. Today only `turso`, which sets `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` unless the server's own settings set them. |
+| `database` | no | `{ "provider": "postgres", "name": "my_app" }` asks the host for a Postgres database. See [Databases](#databases). |
 | `settings` | no | Fields shown on the server's page, each passed as an environment variable. See below. |
 
 Each entry in `settings`:
@@ -141,11 +142,34 @@ The host always sets `PORT`, `HOST`, `DATA_DIR`, `NODE_ENV`, `PATH` and `HOME`, 
 `settings` may not use those names. Unknown keys are rejected, so a typo shows up as an error on
 the Add page instead of being ignored.
 
+### Databases
+
+A server whose manifest has `database` gets a Postgres database from the host. The host runs one
+Postgres cluster inside the add-on, started only when a server asks for it, listening on
+127.0.0.1 only, with its data in `/data/postgres`. For each database name it creates the database
+and an owner role (`<name>_owner`, with CREATEROLE but not SUPERUSER, CREATEDB or BYPASSRLS) and
+passes `DATABASE_URL` (that owner) and `DATABASE_PROVIDER=postgres`. These override a setting of
+the same name. `name` defaults to the server name with `-` as `_`. Servers that give the same
+name share the database, for example an API and its worker. One owner cannot connect to another
+server's database.
+
+Before each Home Assistant backup the host writes `/data/postgres-backup.sql` (a `pg_dumpall`),
+and the live data directory is left out of the backup. When the add-on starts without a data
+directory but with that file, the cluster is rebuilt from it. Removing a server with its data
+also drops its database, unless another server still uses it.
+
+### Several servers from one repo
+
+A repo can ship more than one server by naming each bundle `<bundle>-bundle-linux-x64.tar.gz`
+(with `<bundle>-bundle-linux-x64.tar.gz.sha256`) in the same release, and adding each as
+`owner/repo#<bundle>`.
+
 ### Adding and removing a server
 
 1. Publish a tagged release with the bundle as above.
 2. For a private repo, set a GitHub token on the Host page (fine-grained, Contents read-only).
-3. Choose Add server in the panel and enter the repo as `owner/repo` or its GitHub URL. The host
+3. Choose Add server in the panel and enter the repo as `owner/repo` or its GitHub URL
+   (`owner/repo#bundle` for one of several bundles in a release). The host
    downloads the latest release, checks the manifest and creates the server's page.
 4. Fill in any required settings. The server starts once nothing required is missing.
 5. Point a hostname at port 8110 (for example a Cloudflare Tunnel public hostname) and set it on

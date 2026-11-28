@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { LOGS, incident, log, recentIncidents, sleep } from './util.mjs';
-import { latestRelease, parseRepo } from './github.mjs';
+import { latestRelease, parseSource } from './github.mjs';
 import { installBundle, pruneBundles, readManifest, removeBundles } from './bundles.mjs';
 import { HOSTNAME_RE, RESERVED_ENV } from './manifest.mjs';
 import { ManagedServer } from './server.mjs';
@@ -129,12 +129,13 @@ export function createHost({ store, notify, dismiss, reservedPorts = [], postgre
   // ---- add and remove ----------------------------------------------------
 
   function addServer({ repo: input, autoUpdate = true }) {
-    const repo = parseRepo(input);
-    const existing = store.records().find((r) => r.repo.toLowerCase() === repo.toLowerCase());
-    if (existing) throw conflict(`${repo} is already added as ${existing.name}`);
-    return job(`add ${repo}`, async (progress) => {
+    const { repo, bundle: bundleName } = parseSource(input);
+    const label = bundleName ? `${repo}#${bundleName}` : repo;
+    const existing = store.records().find((r) => r.repo.toLowerCase() === repo.toLowerCase() && (r.bundle || null) === bundleName);
+    if (existing) throw conflict(`${label} is already added as ${existing.name}`);
+    return job(`add ${label}`, async (progress) => {
       progress('looking up the latest release');
-      const release = await latestRelease(repo, token());
+      const release = await latestRelease(repo, token(), bundleName);
       const bundle = await installBundle(release, token(), {
         onProgress: progress,
         accept: (m) => {
@@ -146,6 +147,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [], postgre
       const rec = {
         name: manifest.name,
         repo,
+        bundle: bundleName,
         autoUpdate: !!autoUpdate,
         enabled: true,
         hostnames: manifest.hostnames.filter((h) => !taken.has(h)),
@@ -158,7 +160,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [], postgre
       store.putRecord(rec);
       const s = new ManagedServer(rec, ctx);
       servers.set(rec.name, s);
-      s.note(`added from ${repo} ${bundle.tag}`);
+      s.note(`added from ${label} ${bundle.tag}`);
       incident({ server: rec.name, action: `added ${bundle.tag}` });
       const skipped = manifest.hostnames.filter((h) => taken.has(h));
       if (skipped.length) s.note(`hostnames already used by another server, not assigned: ${skipped.join(', ')}`);
@@ -204,7 +206,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [], postgre
     const s = get(name);
     const rec = s.rec;
     progress('looking up the latest release');
-    const release = await latestRelease(rec.repo, token());
+    const release = await latestRelease(rec.repo, token(), rec.bundle || null);
     if (release.tag === rec.current?.tag && !s.bundleError) return { updated: false, message: `already on ${release.tag}` };
     if (!manual && release.tag === rec.rejected) return { updated: false, message: `${release.tag} failed its health check before; not retrying` };
     if (s.busy) throw conflict(`${name} is busy: ${s.busy}`);
@@ -415,6 +417,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [], postgre
     return {
       ...s.snapshot(),
       repo: rec.repo,
+      bundle: rec.bundle || null,
       autoUpdate: !!rec.autoUpdate,
       enabled: !!rec.enabled,
       current: rec.current ? { tag: rec.current.tag, version: rec.current.version, installedAt: rec.current.installedAt } : null,
