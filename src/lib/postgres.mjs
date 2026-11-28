@@ -181,9 +181,18 @@ export function createPostgres({
     return starting;
   }
 
+  // Servers that share a database (an API and its worker) start at the same time; provisioning one
+  // database twice at once races on its owner role, so calls for the same database run in turn.
+  const queues = new Map();
+  function provision(database) {
+    if (!DB_NAME_RE.test(database)) return Promise.reject(new Error(`"${database}" is not a valid database name`));
+    const next = (queues.get(database) || Promise.resolve()).catch(() => {}).then(() => provisionNow(database));
+    queues.set(database, next);
+    return next;
+  }
+
   /** Create (or confirm) the database and its owner role. Returns the env to inject. */
-  async function provision(database) {
-    if (!DB_NAME_RE.test(database)) throw new Error(`"${database}" is not a valid database name`);
+  async function provisionNow(database) {
     await ensureReady();
     let r = roles[database];
     if (!r) {

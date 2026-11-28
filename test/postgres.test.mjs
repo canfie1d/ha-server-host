@@ -68,6 +68,12 @@ test('provision is idempotent and keeps the same password', { skip }, async () =
   assert.equal(await asOwner(b, 'select count(*) from t'), '1');
 });
 
+test('provisioning the same database from two servers at once works', { skip }, async () => {
+  const [a, b] = await Promise.all([pg.provision('app_shared'), pg.provision('app_shared')]);
+  assert.equal(a.DATABASE_URL, b.DATABASE_URL);
+  await pg.deprovision('app_shared');
+});
+
 test('one database owner cannot reach another database', { skip }, async () => {
   const one = await pg.provision('app_one');
   const two = await pg.provision('app_two');
