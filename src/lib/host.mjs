@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { LOGS, incident, log, recentIncidents, sleep } from './util.mjs';
-import { latestRelease, parseRepo } from './github.mjs';
+import { latestRelease, parseSource } from './github.mjs';
 import { installBundle, pruneBundles, readManifest, removeBundles } from './bundles.mjs';
 import { HOSTNAME_RE, RESERVED_ENV } from './manifest.mjs';
 import { ManagedServer } from './server.mjs';
@@ -13,7 +13,7 @@ import { ManagedServer } from './server.mjs';
 const FIRST_INTERNAL_PORT = 9100;
 const JOB_TTL_MS = 60 * 60_000;
 
-export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
+export function createHost({ store, notify, dismiss, reservedPorts = [], postgres = null }) {
   const servers = new Map();
   const jobs = new Map();
   const lastUpdateError = new Map();
@@ -22,7 +22,14 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
     hostSettings: () => store.host(),
     notify,
     dismiss,
+    async prepareDatabase(m) {
+      if (!postgres) throw new Error('this host has no postgres provider');
+      if (!postgres.available()) throw new Error('postgres is not installed in this host image');
+      await postgres.provision(m.database.name);
+    },
+    databaseEnv: (m) => postgres?.envFor(m.database.name) || null,
   };
+  const usesDatabase = (name) => [...servers.values()].some((s) => s.manifest?.database?.name === name);
   const token = () => store.host().github_token || process.env.GITHUB_TOKEN || '';
   const get = (name) => {
     const s = servers.get(name);
@@ -103,21 +110,32 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
 
   async function shutdown() {
     await Promise.allSettled([...servers.values()].map((s) => s.stop()));
+    await postgres?.stop();
   }
 
   async function tick() {
+    // Postgres exited on its own: bring it back before the servers that need it are checked.
+    if (postgres && postgres.status().state === 'failed' && [...servers.values()].some((s) => s.manifest?.database && s.rec.enabled)) {
+      try {
+        await postgres.ensureReady();
+        log('postgres', 'restarted after it exited');
+      } catch (err) {
+        log('postgres', `restart failed: ${err.message}`);
+      }
+    }
     await Promise.allSettled([...servers.values()].map((s) => s.tick().catch((err) => s.note(`health check error: ${err.message}`))));
   }
 
   // ---- add and remove ----------------------------------------------------
 
   function addServer({ repo: input, autoUpdate = true }) {
-    const repo = parseRepo(input);
-    const existing = store.records().find((r) => r.repo.toLowerCase() === repo.toLowerCase());
-    if (existing) throw conflict(`${repo} is already added as ${existing.name}`);
-    return job(`add ${repo}`, async (progress) => {
+    const { repo, bundle: bundleName } = parseSource(input);
+    const label = bundleName ? `${repo}#${bundleName}` : repo;
+    const existing = store.records().find((r) => r.repo.toLowerCase() === repo.toLowerCase() && (r.bundle || null) === bundleName);
+    if (existing) throw conflict(`${label} is already added as ${existing.name}`);
+    return job(`add ${label}`, async (progress) => {
       progress('looking up the latest release');
-      const release = await latestRelease(repo, token());
+      const release = await latestRelease(repo, token(), bundleName);
       const bundle = await installBundle(release, token(), {
         onProgress: progress,
         accept: (m) => {
@@ -129,6 +147,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
       const rec = {
         name: manifest.name,
         repo,
+        bundle: bundleName,
         autoUpdate: !!autoUpdate,
         enabled: true,
         hostnames: manifest.hostnames.filter((h) => !taken.has(h)),
@@ -141,7 +160,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
       store.putRecord(rec);
       const s = new ManagedServer(rec, ctx);
       servers.set(rec.name, s);
-      s.note(`added from ${repo} ${bundle.tag}`);
+      s.note(`added from ${label} ${bundle.tag}`);
       incident({ server: rec.name, action: `added ${bundle.tag}` });
       const skipped = manifest.hostnames.filter((h) => taken.has(h));
       if (skipped.length) s.note(`hostnames already used by another server, not assigned: ${skipped.join(', ')}`);
@@ -161,6 +180,16 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
     for (const f of [`${name}.log`, `${name}.log.1`]) rmSync(path.join(LOGS, f), { force: true });
     if (!keepSettings) store.deleteSettings(name);
     if (!keepData) rmSync(s.dataDir, { recursive: true, force: true });
+    // The database goes with the data, unless another server still uses it.
+    const db = s.manifest?.database?.name;
+    if (!keepData && db && postgres && !usesDatabase(db)) {
+      try {
+        await postgres.deprovision(db);
+        log('postgres', `dropped database ${db}`);
+      } catch (err) {
+        log('postgres', `could not drop database ${db}: ${err.message}`);
+      }
+    }
     dismiss(name);
     incident({ server: name, action: `removed (settings ${keepSettings ? 'kept' : 'deleted'}, data ${keepData ? 'kept' : 'deleted'})` });
     log('host', `removed ${name}`);
@@ -177,7 +206,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
     const s = get(name);
     const rec = s.rec;
     progress('looking up the latest release');
-    const release = await latestRelease(rec.repo, token());
+    const release = await latestRelease(rec.repo, token(), rec.bundle || null);
     if (release.tag === rec.current?.tag && !s.bundleError) return { updated: false, message: `already on ${release.tag}` };
     if (!manual && release.tag === rec.rejected) return { updated: false, message: `${release.tag} failed its health check before; not retrying` };
     if (s.busy) throw conflict(`${name} is busy: ${s.busy}`);
@@ -388,6 +417,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
     return {
       ...s.snapshot(),
       repo: rec.repo,
+      bundle: rec.bundle || null,
       autoUpdate: !!rec.autoUpdate,
       enabled: !!rec.enabled,
       current: rec.current ? { tag: rec.current.tag, version: rec.current.version, installedAt: rec.current.installedAt } : null,
@@ -397,6 +427,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
       dataDir: s.dataDir,
       healthPaths: s.manifest ? { heartbeat: s.manifest.health.heartbeat, health: s.manifest.health.health } : null,
       mcpPath: s.manifest?.mcp?.path || null,
+      database: s.manifest?.database ? { ...s.manifest.database, ready: !!ctx.databaseEnv(s.manifest) } : null,
       fields: s.fields().map((f) => ({ env: f.env, label: f.label, secret: f.secret, required: f.required, note: f.note, default: f.default || null, aliases: f.aliases })),
       // Plain (non-secret) values are shown outright; secret values only on request.
       settings: {
@@ -433,6 +464,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
     hostHealth,
     detail,
     snapshots: () => [...servers.values()].map((s) => s.snapshot()),
+    databaseStatus: () => (postgres ? { postgres: postgres.status() } : {}),
     secretValues: (name) => (get(name), store.settings(name)),
   };
 }

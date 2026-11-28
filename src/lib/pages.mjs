@@ -267,7 +267,7 @@ ${d.description ? `<p class="lede">${esc(d.description)}</p>` : ''}
 <section class="panel"><dl class="facts">
 <div><dt>Installed</dt><dd>${d.current ? `${esc(d.current.tag)}<span class="sub">${when(d.current.installedAt)}</span>` : '<span class="warn">none</span>'}</dd></div>
 <div><dt>Previous</dt><dd>${d.previous ? `${esc(d.previous.tag)} <button id="rollback" style="margin-left:6px">Roll back</button>` : '<span class="hint">none kept</span>'}</dd></div>
-<div><dt>Repo</dt><dd><a href="${esc(repoUrl)}" target="_blank" rel="noopener">${esc(d.repo)}</a><span class="sub"><a href="${esc(repoUrl)}/releases" target="_blank" rel="noopener">releases</a></span></dd></div>
+<div><dt>Repo</dt><dd><a href="${esc(repoUrl)}" target="_blank" rel="noopener">${esc(d.repo)}</a>${d.bundle ? ` #${esc(d.bundle)}` : ''}<span class="sub"><a href="${esc(repoUrl)}/releases" target="_blank" rel="noopener">releases</a></span></dd></div>
 <div><dt>Updates</dt><dd><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="auto"${d.autoUpdate ? ' checked' : ''}> install new releases automatically</label>${d.rejected ? `<span class="sub warn">${esc(d.rejected)} failed its health check and is not retried on its own</span>` : ''}</dd></div>
 <div><dt>Endpoints</dt><dd>${endpoints}</dd></div>
 <div><dt>Internal port</dt><dd>${esc(d.port)}<span class="sub">data in <span class="mono">${esc(d.dataDir)}</span></span></dd></div>

@@ -5,6 +5,7 @@ import { log, recentIncidents, sleep } from './lib/util.mjs';
 import { createStore, HOST_FIELDS } from './lib/store.mjs';
 import { createNotifier } from './lib/notify.mjs';
 import { createHost } from './lib/host.mjs';
+import { createPostgres } from './lib/postgres.mjs';
 import { createRouter } from './lib/router.mjs';
 import { createAdminAuth } from './lib/admin.mjs';
 import { addPage, hostPage, overviewPage, serverPage } from './lib/pages.mjs';
@@ -27,7 +28,9 @@ process.on('unhandledRejection', (err) => log('host', `unhandled rejection: ${er
 
 const store = createStore();
 const { notify, dismiss } = createNotifier({ supervisorToken, hostSettings: store.host });
-const host = createHost({ store, notify, dismiss, reservedPorts: [PANEL_PORT, ROUTER_PORT] });
+// Postgres listens on 127.0.0.1 only; its port is reserved so no server is assigned it.
+const postgres = createPostgres();
+const host = createHost({ store, notify, dismiss, reservedPorts: [PANEL_PORT, ROUTER_PORT, postgres.status().port], postgres });
 
 // This add-on's slug carries a repository hash and its version comes from config.yaml, so both
 // are read from the Supervisor. Without it (local runs) the link is hidden and the version is "dev".

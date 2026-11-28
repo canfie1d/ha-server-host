@@ -51,7 +51,8 @@ async function probe(port, p, timeoutMs) {
 export class ManagedServer {
   /**
    * rec: this server's registry record (persisted by the host, mutated in place).
-   * ctx: { settings(name), hostSettings(), notify(key, title, msg), dismiss(key), saveRegistry() }
+   * ctx: { settings(name), hostSettings(), notify(key, title, msg), dismiss(key), saveRegistry(),
+   *        prepareDatabase(manifest), databaseEnv(manifest) }
    */
   constructor(rec, ctx) {
     this.rec = rec;
@@ -144,6 +145,8 @@ export class ManagedServer {
     if (this.publicUrl()) env.PUBLIC_URL = this.publicUrl();
     for (const f of this.fields()) if (f.default) env[f.env] = fill(f.default);
     for (const [k, v] of Object.entries(this.ctx.settings(this.name))) if (!RESERVED_ENV.has(k)) env[k] = v;
+    // The host's database wins over any setting of the same name.
+    if (m.database) Object.assign(env, this.ctx.databaseEnv(m) || {});
     return { ...env, NODE_ENV: 'production', PORT: String(this.rec.port), HOST: '127.0.0.1', DATA_DIR: this.dataDir };
   }
 
@@ -167,6 +170,7 @@ export class ManagedServer {
   spawn() {
     if (this.child) return true;
     if (!this.canRun()) return false;
+    if (this.manifest.database && !this.ctx.databaseEnv(this.manifest)) return false;
     mkdirSync(this.dataDir, { recursive: true });
     const start = this.manifest.start;
     const [file, args] = Array.isArray(start)
@@ -262,6 +266,16 @@ export class ManagedServer {
    * passes). Returns { ok, detail }.
    */
   async start({ requireHealth = false } = {}) {
+    if (this.canRun() && this.manifest.database && !this.child) {
+      try {
+        await this.ctx.prepareDatabase(this.manifest);
+        this.dbError = '';
+      } catch (err) {
+        this.dbError = `needs database: ${this.manifest.database.provider} (${err.message})`;
+        this.note(this.dbError);
+        return { ok: false, detail: this.dbError };
+      }
+    }
     if (!this.spawn()) return { ok: false, detail: this.blockedReason() };
     const r = await this.waitReady({ requireHealth });
     if (this.child) this.phase = 'running';
@@ -303,6 +317,7 @@ export class ManagedServer {
     if (!this.rec.enabled) return 'stopped';
     const missing = this.missing();
     if (missing.length) return `missing settings: ${missing.join(', ')}`;
+    if (this.manifest?.database && !this.ctx.databaseEnv(this.manifest)) return this.dbError || `needs database: ${this.manifest.database.provider}`;
     return '';
   }
 

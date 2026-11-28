@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0
+
+- Add a postgres database provider: a manifest's `database` key gets a database and an owner role on a Postgres cluster the host runs on 127.0.0.1, started only when a server asks for it. Home Assistant backups get a dump of it, and a missing cluster is rebuilt from the dump
+- Add servers from a repo that ships several bundles as `owner/repo#bundle`
+
 ## 2.2.0
 
 - Run on Node 24. Server releases built for Node 22 do not start on this version; each server runs again once the host installs its Node 24 release
