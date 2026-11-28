@@ -13,7 +13,7 @@ import { ManagedServer } from './server.mjs';
 const FIRST_INTERNAL_PORT = 9100;
 const JOB_TTL_MS = 60 * 60_000;
 
-export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
+export function createHost({ store, notify, dismiss, reservedPorts = [], postgres = null }) {
   const servers = new Map();
   const jobs = new Map();
   const lastUpdateError = new Map();
@@ -22,7 +22,14 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
     hostSettings: () => store.host(),
     notify,
     dismiss,
+    async prepareDatabase(m) {
+      if (!postgres) throw new Error('this host has no postgres provider');
+      if (!postgres.available()) throw new Error('postgres is not installed in this host image');
+      await postgres.provision(m.database.name);
+    },
+    databaseEnv: (m) => postgres?.envFor(m.database.name) || null,
   };
+  const usesDatabase = (name) => [...servers.values()].some((s) => s.manifest?.database?.name === name);
   const token = () => store.host().github_token || process.env.GITHUB_TOKEN || '';
   const get = (name) => {
     const s = servers.get(name);
@@ -103,9 +110,19 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
 
   async function shutdown() {
     await Promise.allSettled([...servers.values()].map((s) => s.stop()));
+    await postgres?.stop();
   }
 
   async function tick() {
+    // Postgres exited on its own: bring it back before the servers that need it are checked.
+    if (postgres && postgres.status().state === 'failed' && [...servers.values()].some((s) => s.manifest?.database && s.rec.enabled)) {
+      try {
+        await postgres.ensureReady();
+        log('postgres', 'restarted after it exited');
+      } catch (err) {
+        log('postgres', `restart failed: ${err.message}`);
+      }
+    }
     await Promise.allSettled([...servers.values()].map((s) => s.tick().catch((err) => s.note(`health check error: ${err.message}`))));
   }
 
@@ -161,6 +178,16 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
     for (const f of [`${name}.log`, `${name}.log.1`]) rmSync(path.join(LOGS, f), { force: true });
     if (!keepSettings) store.deleteSettings(name);
     if (!keepData) rmSync(s.dataDir, { recursive: true, force: true });
+    // The database goes with the data, unless another server still uses it.
+    const db = s.manifest?.database?.name;
+    if (!keepData && db && postgres && !usesDatabase(db)) {
+      try {
+        await postgres.deprovision(db);
+        log('postgres', `dropped database ${db}`);
+      } catch (err) {
+        log('postgres', `could not drop database ${db}: ${err.message}`);
+      }
+    }
     dismiss(name);
     incident({ server: name, action: `removed (settings ${keepSettings ? 'kept' : 'deleted'}, data ${keepData ? 'kept' : 'deleted'})` });
     log('host', `removed ${name}`);
@@ -397,6 +424,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
       dataDir: s.dataDir,
       healthPaths: s.manifest ? { heartbeat: s.manifest.health.heartbeat, health: s.manifest.health.health } : null,
       mcpPath: s.manifest?.mcp?.path || null,
+      database: s.manifest?.database ? { ...s.manifest.database, ready: !!ctx.databaseEnv(s.manifest) } : null,
       fields: s.fields().map((f) => ({ env: f.env, label: f.label, secret: f.secret, required: f.required, note: f.note, default: f.default || null, aliases: f.aliases })),
       // Plain (non-secret) values are shown outright; secret values only on request.
       settings: {
@@ -433,6 +461,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [] }) {
     hostHealth,
     detail,
     snapshots: () => [...servers.values()].map((s) => s.snapshot()),
+    databaseStatus: () => (postgres ? { postgres: postgres.status() } : {}),
     secretValues: (name) => (get(name), store.settings(name)),
   };
 }

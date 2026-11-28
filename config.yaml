@@ -25,6 +25,12 @@ ports_description:
 # add-on (and with it every server) because of one server.
 watchdog: http://[HOST]:[PORT:8110]/heartbeat
 image: ghcr.io/canfie1d/{arch}-addon-ha-server-host
+# The postgres provider's live data directory is not copied into backups (a copy taken while it
+# runs is not consistent). Before each backup the host dumps the cluster to
+# /data/postgres-backup.sql, and a restored add-on rebuilds the cluster from that file.
+backup_pre: node /opt/server-host/src/backup.mjs
+backup_exclude:
+  - "postgres/*"
 # Settings live on the panel pages (stored in /data), not here.
 options: {}
 schema: {}

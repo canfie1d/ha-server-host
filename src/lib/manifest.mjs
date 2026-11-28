@@ -15,6 +15,7 @@
 //   "mcp": { "path": "/mcp" },
 //   "hostnames": ["my-app.example.com"],
 //   "hostSettings": ["turso"],
+//   "database": { "provider": "postgres", "name": "my_app" },
 //   "settings": [
 //     { "env": "AUTH_SECRET", "label": "Session secret", "secret": true, "required": true },
 //     { "env": "TZ", "label": "Time zone", "default": "America/Los_Angeles" },
@@ -27,19 +28,26 @@
 // unless a setting overrides it. "{{bundle}}" and "{{data}}" in env values expand to the bundle
 // directory and DATA_DIR. A setting's "aliases" are older names the server also reads; a value
 // stored under one of them satisfies a required setting.
+//
+// "database" asks the host for a database from one of its providers (today: postgres). The host
+// starts the provider, creates the named database and an owner role, and sets DATABASE_URL and
+// DATABASE_PROVIDER. "name" defaults to the server name with "-" as "_"; servers that give the
+// same name share the database (for example an API and its worker).
 
 export const MANIFEST_FILE = 'ha-server.json';
 export const NAME_RE = /^[a-z0-9][a-z0-9-]{0,40}$/;
 export const HOSTNAME_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 // Set by the host for every server; a manifest or a setting may not override them.
 export const RESERVED_ENV = new Set(['PORT', 'HOST', 'DATA_DIR', 'NODE_ENV', 'PATH', 'HOME']);
+export const DATABASE_PROVIDERS = ['postgres'];
+export const DATABASE_ENV = ['DATABASE_URL', 'DATABASE_PROVIDER'];
 export const HOST_SETTING_GROUPS = {
   turso: { TURSO_DATABASE_URL: 'turso_database_url', TURSO_AUTH_TOKEN: 'turso_auth_token' },
 };
 
 const TOP_KEYS = new Set([
   'manifestVersion', 'name', 'displayName', 'description', 'version', 'node', 'start', 'port', 'env',
-  'health', 'mcp', 'hostnames', 'hostSettings', 'settings',
+  'health', 'mcp', 'hostnames', 'hostSettings', 'database', 'settings',
 ]);
 const FIELD_KEYS = new Set(['env', 'label', 'secret', 'required', 'note', 'default', 'aliases']);
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
@@ -92,6 +100,17 @@ export function validateManifest(m) {
     }
   }
 
+  if (m.database !== undefined) {
+    if (!isObj(m.database)) errors.push('"database" must be an object');
+    else {
+      for (const k of Object.keys(m.database)) if (!['provider', 'name'].includes(k)) errors.push(`database: unknown key "${k}"`);
+      if (!DATABASE_PROVIDERS.includes(m.database.provider)) errors.push(`database.provider must be one of: ${DATABASE_PROVIDERS.join(', ')}`);
+      if (m.database.name !== undefined && !(isStr(m.database.name) && /^[a-z][a-z0-9_]{0,40}$/.test(m.database.name))) {
+        errors.push('database.name must be lowercase letters, digits and "_", starting with a letter');
+      }
+    }
+  }
+
   if (m.settings !== undefined) {
     if (!Array.isArray(m.settings)) errors.push('"settings" must be an array');
     else {
@@ -102,6 +121,7 @@ export function validateManifest(m) {
         for (const k of Object.keys(f)) if (!FIELD_KEYS.has(k)) errors.push(`${where}: unknown key "${k}"`);
         if (!isStr(f.env) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(f.env)) errors.push(`${where}: "env" must be a variable name`);
         else if (RESERVED_ENV.has(f.env)) errors.push(`${where}: ${f.env} is set by the host`);
+        else if (m.database && DATABASE_ENV.includes(f.env)) errors.push(`${where}: ${f.env} is set by the host's database`);
         else if (seen.has(f.env)) errors.push(`${where}: listed twice`);
         else seen.add(f.env);
         if (!isStr(f.label)) errors.push(`${where}: "label" is required`);
@@ -127,6 +147,7 @@ export function normalizeManifest(m) {
     mcp: m.mcp || null,
     hostnames: (m.hostnames || []).map((h) => h.toLowerCase()),
     hostSettings: m.hostSettings || [],
+    database: m.database ? { provider: m.database.provider, name: m.database.name || m.name.replaceAll('-', '_') } : null,
     settings: (m.settings || []).map((f) => ({ secret: false, required: false, note: '', aliases: [], ...f })),
   };
 }
