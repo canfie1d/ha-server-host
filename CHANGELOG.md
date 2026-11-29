@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1
+
+- Answer a 404 to every request that arrives through Cloudflare for a hostname no server claims. The host's own /health, which lists the servers and their hostnames, stays local
+
 ## 2.3.0
 
 - Add a postgres database provider: a manifest's `database` key gets a database and an owner role on a Postgres cluster the host runs on 127.0.0.1, started only when a server asks for it. Home Assistant backups get a dump of it, and a missing cluster is rebuilt from the dump
