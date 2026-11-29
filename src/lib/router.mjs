@@ -1,6 +1,8 @@
 // The one public entry point: Cloudflare Tunnel sends every hostname to this port and the router
 // passes each request to the server that owns the hostname. Requests for any other host (the HA
-// watchdog, direct IP access) get only the host's own /heartbeat and /health.
+// watchdog, direct IP access) get only the host's own /heartbeat and /health. Those are never
+// answered through the tunnel: a public hostname no server claims yet gets a plain 404, so it does
+// not list the other servers and their hostnames.
 import http from 'node:http';
 import net from 'node:net';
 
@@ -43,6 +45,8 @@ export function createRouter({ resolve, hostHealth, admin, onError = () => {} })
 
     const pathOnly = (req.url || '/').split('?')[0];
     if (admin?.handles(hostname, pathOnly)) return admin.handle(req, res);
+    // Cloudflare adds these to every request it proxies; local callers never send them.
+    if (req.headers['cf-ray'] || req.headers['cf-connecting-ip']) return sendJson(res, 404, { error: 'Unknown host' });
     if (req.method === 'GET' && pathOnly === '/heartbeat') {
       // The host itself is alive. Server problems never fail this, so the HA watchdog never
       // restarts the add-on (and with it every server) because one server is down.

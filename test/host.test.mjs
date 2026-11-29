@@ -162,9 +162,9 @@ async function panel(method, p, body) {
   return { status: res.status, json, text };
 }
 
-function routed(hostname, p) {
+function routed(hostname, p, headers = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port: ROUTER, path: p, headers: { host: hostname } }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port: ROUTER, path: p, headers: { host: hostname, ...headers } }, (res) => {
       let body = '';
       res.on('data', (d) => (body += d));
       res.on('end', () => {
@@ -287,6 +287,13 @@ test('a second server runs alongside on its own hostname and port', async () => 
   const health = await routed('ha-host.local', '/health');
   assert.equal(health.status, 200);
   assert.equal(health.json.status, 'ok');
+  // Through the tunnel, a hostname no server claims reveals nothing about the others.
+  for (const p of ['/health', '/heartbeat']) {
+    const r = await routed('unclaimed.example.com', p, { 'cf-ray': 'abc123-SJC', 'cf-connecting-ip': '203.0.113.9' });
+    assert.equal(r.status, 404);
+    assert.deepEqual(r.json, { error: 'Unknown host' });
+  }
+  assert.equal((await routed('other.example.com', '/whoami', { 'cf-ray': 'abc123-SJC' })).status, 200);
 });
 
 test('hostnames are editable and unique across servers', async () => {
