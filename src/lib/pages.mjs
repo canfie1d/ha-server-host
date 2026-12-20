@@ -61,7 +61,13 @@ input[type=checkbox]{width:auto}
 .kv td{padding:8px 0;border-top:1px solid var(--line);vertical-align:middle}
 .kv tr:first-child td{border-top:0}
 .kv td.name{width:34%;padding-right:12px;overflow-wrap:anywhere}
-.kv td.act{width:1%;white-space:nowrap;padding-left:8px}
+.kv td.act{width:1%;white-space:nowrap;padding-left:8px;text-align:right}
+.kebab{position:relative;display:inline-block}
+.kb{padding:2px 9px;font-size:18px;line-height:1.2}
+.kmenu{position:absolute;right:0;top:calc(100% + 4px);z-index:5;min-width:130px;display:flex;flex-direction:column;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--card);box-shadow:var(--shadow)}
+.kmenu[hidden]{display:none}
+.kmenu button{text-align:left;border:0;background:none;padding:7px 12px;border-radius:6px}
+.kmenu button:hover{background:var(--nav)}
 .kv td.val{width:22%;padding-right:8px}.kv td input{min-width:140px}.kv td.val code{overflow-wrap:anywhere;word-break:break-all}.kv td.val .none{color:var(--muted)}
 .tag{display:inline-block;margin-left:6px;font:600 11px/1.6 Roboto,system-ui,sans-serif;padding:0 6px;border-radius:999px;border:1px solid currentColor;vertical-align:1px}
 .tag.set{color:var(--ok)}.tag.missing{color:var(--warn)}.tag.extra,.tag.optional{color:var(--muted)}
@@ -419,11 +425,14 @@ function renderSettings(){
     if(!has)val=r.default?'<span class="none">default: '+esc(r.default)+'</span>':'<span class="none">not set</span>';
     else if(!r.secret)val='<code>'+esc(s.plain[n]??'')+'</code>';
     else val='<code>'+(shown.has(n)&&vals&&n in vals?esc(vals[n]):'••••••••')+'</code>';
-    const copy=has?'<button data-op="copy">Copy</button> ':'';
-    const reveal=has&&r.secret?'<button data-op="show">'+(shown.has(n)?'Hide':'Show')+'</button> ':'';
+    const items=(has?'<button role="menuitem" data-op="copy">Copy</button>':'')
+      +(has&&r.secret?'<button role="menuitem" data-op="show">'+(shown.has(n)?'Hide':'Show')+'</button>':'')
+      +'<button role="menuitem" data-op="save">Save</button>'
+      +(has?'<button role="menuitem" data-op="remove">Remove</button>':'');
+    const menu='<div class="kebab"><button class="kb" data-op="menu" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for '+esc(n)+'">&#8942;</button><div class="kmenu" role="menu" hidden>'+items+'</div></div>';
     return head+'<tr data-name="'+esc(n)+'"><td class="name">'+label+note+'</td><td class="val">'+val+'</td>'
       +'<td><input type="'+(r.secret?'password':'text')+'" autocomplete="new-password" placeholder="'+(has?'new value':'value')+'" aria-label="'+esc(n)+' value"></td>'
-      +'<td class="act">'+copy+reveal+'<button data-op="save">Save</button> '+(has?'<button data-op="remove">Remove</button>':'')+'</td></tr>';
+      +'<td class="act">'+menu+'</td></tr>';
   }).join(''):'<tr><td class="hint">This server declares no environment variables.</td></tr>';
 }
 async function putSettings(body){
@@ -436,9 +445,22 @@ async function putSettings(body){
     refresh();return true;
   }catch(e){smsg('bad',e.message);return false}
 }
+function closeMenus(){document.querySelectorAll('#srows .kmenu').forEach(m=>{m.hidden=true;m.previousElementSibling.setAttribute('aria-expanded','false')})}
+document.addEventListener('click',e=>{if(!e.target.closest('#srows .kebab'))closeMenus()});
+document.addEventListener('keydown',e=>{
+  if(!e.target.closest||!e.target.closest('#srows .kebab'))return;
+  const menu=e.target.closest('.kebab').querySelector('.kmenu');
+  if(e.key==='Escape'){const kb=menu.previousElementSibling;closeMenus();kb.focus()}
+  else if((e.key==='ArrowDown'||e.key==='ArrowUp')&&!menu.hidden){
+    e.preventDefault();const bs=[...menu.querySelectorAll('button')],i=bs.indexOf(document.activeElement);
+    bs[(i+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length].focus();
+  }
+});
 $('srows').addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   const row=b.closest('tr'),n=row.dataset.name,input=row.querySelector('input');
+  if(b.dataset.op==='menu'){const open=b.getAttribute('aria-expanded')!=='true';closeMenus();if(open){b.setAttribute('aria-expanded','true');b.nextElementSibling.hidden=false;b.nextElementSibling.querySelector('button').focus()}return}
+  closeMenus();
   if(b.dataset.op==='show'){if(shown.has(n)){shown.delete(n);if(!shown.size)vals=null}else if(await fetchVals())shown.add(n);renderSettings();return}
   if(b.dataset.op==='copy'){
     // A secret's value is fetched only for the copy and not shown, unless it is already shown.

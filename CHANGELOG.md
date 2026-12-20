@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.2
+
+- The environment variable rows keep their actions (Copy, Show or Hide, Save, Remove) in a kebab menu. Enter in a value field still saves
+
 ## 2.4.1
 
 - Each environment variable that is set has a Copy button. A secret's value is fetched only for the copy and stays hidden
