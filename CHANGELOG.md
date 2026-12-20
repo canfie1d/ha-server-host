@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.1
+
+- Each environment variable that is set has a Copy button. A secret's value is fetched only for the copy and stays hidden
+
 ## 2.4.0
 
 - A manifest's `settings` entries take an optional `group`: the server's page lists consecutive entries under that heading

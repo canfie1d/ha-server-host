@@ -357,8 +357,7 @@ function renderLogs(){
 function logNote(t){$('logstate').textContent=t;setTimeout(renderLogs,2500)}
 // The HA ingress iframe may not allow the async clipboard API, so fall back to execCommand,
 // then to selecting the log for a manual copy.
-$('copylog').onclick=async()=>{
-  const text=logText();
+async function copyText(text){
   let ok=false;
   try{await navigator.clipboard.writeText(text);ok=true}catch{}
   if(!ok){
@@ -368,6 +367,11 @@ $('copylog').onclick=async()=>{
     try{ok=document.execCommand('copy')}catch{}
     t.remove();
   }
+  return ok;
+}
+$('copylog').onclick=async()=>{
+  const text=logText();
+  const ok=await copyText(text);
   if(ok){logNote('copied '+(data.logTail||[]).length+' lines');return}
   const r=document.createRange();r.selectNodeContents($('log'));
   const s=getSelection();s.removeAllRanges();s.addRange(r);
@@ -415,10 +419,11 @@ function renderSettings(){
     if(!has)val=r.default?'<span class="none">default: '+esc(r.default)+'</span>':'<span class="none">not set</span>';
     else if(!r.secret)val='<code>'+esc(s.plain[n]??'')+'</code>';
     else val='<code>'+(shown.has(n)&&vals&&n in vals?esc(vals[n]):'••••••••')+'</code>';
+    const copy=has?'<button data-op="copy">Copy</button> ':'';
     const reveal=has&&r.secret?'<button data-op="show">'+(shown.has(n)?'Hide':'Show')+'</button> ':'';
     return head+'<tr data-name="'+esc(n)+'"><td class="name">'+label+note+'</td><td class="val">'+val+'</td>'
       +'<td><input type="'+(r.secret?'password':'text')+'" autocomplete="new-password" placeholder="'+(has?'new value':'value')+'" aria-label="'+esc(n)+' value"></td>'
-      +'<td class="act">'+reveal+'<button data-op="save">Save</button> '+(has?'<button data-op="remove">Remove</button>':'')+'</td></tr>';
+      +'<td class="act">'+copy+reveal+'<button data-op="save">Save</button> '+(has?'<button data-op="remove">Remove</button>':'')+'</td></tr>';
   }).join(''):'<tr><td class="hint">This server declares no environment variables.</td></tr>';
 }
 async function putSettings(body){
@@ -435,6 +440,21 @@ $('srows').addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   const row=b.closest('tr'),n=row.dataset.name,input=row.querySelector('input');
   if(b.dataset.op==='show'){if(shown.has(n)){shown.delete(n);if(!shown.size)vals=null}else if(await fetchVals())shown.add(n);renderSettings();return}
+  if(b.dataset.op==='copy'){
+    // A secret's value is fetched only for the copy and not shown, unless it is already shown.
+    let text=data.settings.plain&&n in data.settings.plain?data.settings.plain[n]:null;
+    if(text===null){
+      const had=vals;
+      if(!vals&&!await fetchVals())return;
+      text=vals&&n in vals?vals[n]:null;
+      if(!shown.size)vals=had;
+    }
+    if(text===null){smsg('bad','Could not read '+n+'.');return}
+    const old=b.textContent;
+    b.textContent=await copyText(text)?'Copied':'Copy failed';
+    setTimeout(()=>{b.textContent=old},1500);
+    return;
+  }
   if(b.dataset.op==='remove'){if(confirm('Remove '+n+'?'))await putSettings({remove:[n]});return}
   if(b.dataset.op!=='save')return;
   if(!input.value){input.focus();smsg('bad','Enter a value for '+n+' first.');return}
