@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.0
+
+- A manifest's `settings` entries take an optional `group`: the server's page lists consecutive entries under that heading
+- The server page's Settings tab is now called Environment variables, and messages say "environment variables". The manifest key, API routes and the `needs-settings` status id are unchanged
+
 ## 2.3.1
 
 - Answer a 404 to every request that arrives through Cloudflare for a hostname no server claims. The host's own /health, which lists the servers and their hostnames, stays local

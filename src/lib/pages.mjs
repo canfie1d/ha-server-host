@@ -23,6 +23,8 @@ button:disabled{opacity:.5;cursor:default}
 .hint{color:var(--muted);font-size:13px}
 code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
 .section-title{margin:28px 0 10px}
+tr.group th{text-align:left;padding:18px 0 6px;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line)}
+tr.group:first-child th{padding-top:4px}
 .pill{flex:none;font-size:12px;font-weight:650;line-height:1.5;padding:0 8px;border:1px solid currentColor;border-radius:999px}
 .healthy{--st:var(--ok)}.down,.failed,.broken{--st:var(--bad)}.attention,.starting,.needs-settings,.busy,.unknown{--st:var(--warn)}.stopped{--st:var(--muted)}
 .pill{color:var(--st,var(--warn))}
@@ -235,7 +237,7 @@ dialog label{display:flex;gap:8px;align-items:flex-start;margin-top:10px}
 [role=tabpanel] .logbar{margin-top:0}
 `;
 
-/** One server's page: status and actions, its release, hostnames, settings, logs and incidents. */
+/** One server's page: status and actions, its release, hostnames, environment variables, logs and incidents. */
 export function serverPage(d, layout) {
   const repoUrl = `https://github.com/${d.repo}`;
   const host0 = d.hostnames[0];
@@ -257,7 +259,7 @@ ${d.description ? `<p class="lede">${esc(d.description)}</p>` : ''}
 
 <div class="tabs" role="tablist" aria-label="${esc(d.title)}">
 <button role="tab" id="tab-details" aria-controls="details">Details</button>
-<button role="tab" id="tab-settings" aria-controls="settings">Settings</button>
+<button role="tab" id="tab-settings" aria-controls="settings">Environment variables</button>
 <button role="tab" id="tab-hostnames" aria-controls="hostnames">Hostnames</button>
 <button role="tab" id="tab-logs" aria-controls="logs">Logs</button>
 <button role="tab" id="tab-incidents" aria-controls="incidents">Incidents${d.incidents.length ? `<span class="count">${d.incidents.length}</span>` : ''}</button>
@@ -307,7 +309,7 @@ ${d.description ? `<p class="lede">${esc(d.description)}</p>` : ''}
 <dialog id="rmdlg"><form method="dialog">
 <h2>Remove ${esc(d.title)}?</h2>
 <p class="hint" style="margin-top:8px">The server is stopped and its releases are deleted.</p>
-<label><input type="checkbox" id="keepSettings" checked> Keep its settings, so adding it again restores them</label>
+<label><input type="checkbox" id="keepSettings" checked> Keep its environment variables, so adding it again restores them</label>
 <label><input type="checkbox" id="keepData" checked> Keep its data folder</label>
 <div class="row" style="justify-content:flex-end"><button value="cancel">Cancel</button><button id="rmok" class="danger" value="ok">Remove</button></div>
 </form></dialog>
@@ -393,12 +395,18 @@ function smsg(c,t){$('smsg').className='msg '+c;$('smsg').textContent=t}
 function renderSettings(){
   const f=data.fields,s=data.settings,set=new Set(s.set),declared=new Set(f.flatMap(x=>[x.env,...(x.aliases||[])]));
   // A value stored under an older name the server also reads gets its own row, marked as such.
-  const aliasRows=f.flatMap(x=>(x.aliases||[]).filter(a=>set.has(a)).map(a=>({env:a,label:x.label,secret:x.secret,aliasOf:x.env})));
-  const rows=[...f,...aliasRows,...s.set.filter(n=>!declared.has(n)).map(n=>({env:n,label:'',secret:true,extra:true}))];
+  // Each alias row sits right under its variable, so it stays in that variable's group.
+  const aliasRows=x=>(x.aliases||[]).filter(a=>set.has(a)).map(a=>({env:a,label:x.label,secret:x.secret,aliasOf:x.env,group:x.group}));
+  const grouped=f.some(x=>x.group);
+  const extras=s.set.filter(n=>!declared.has(n)).map(n=>({env:n,label:'',secret:true,extra:true,group:grouped?'Other':''}));
+  const rows=[...f.flatMap(x=>[x,...aliasRows(x)]),...extras];
   const secretSet=rows.filter(r=>r.secret&&set.has(r.env));
   $('revealall').hidden=!secretSet.length;$('revealall').textContent=shown.size?'Hide all':'Show all';
+  let lastGroup=null;
   $('srows').innerHTML=rows.length?rows.map(r=>{
     const n=r.env,has=set.has(n);
+    const head=(r.group||'')!==lastGroup&&r.group?'<tr class="group"><th colspan="4">'+esc(r.group)+'</th></tr>':'';
+    lastGroup=r.group||'';
     const viaAlias=!has&&(r.aliases||[]).find(a=>set.has(a));
     const tag=r.extra?'<span class="tag extra" title="Not declared by this server">extra</span>':r.aliasOf?'<span class="tag set">older name for '+esc(r.aliasOf)+'</span>':has?'<span class="tag set">set</span>':viaAlias?'<span class="tag set">set as '+esc(viaAlias)+'</span>':r.required&&!r.default?'<span class="tag missing">required</span>':'<span class="tag optional">optional</span>';
     const label=r.label?esc(r.label)+'<span class="sub"><code>'+esc(n)+'</code>'+tag+'</span>':'<code>'+esc(n)+'</code>'+tag;
@@ -408,10 +416,10 @@ function renderSettings(){
     else if(!r.secret)val='<code>'+esc(s.plain[n]??'')+'</code>';
     else val='<code>'+(shown.has(n)&&vals&&n in vals?esc(vals[n]):'••••••••')+'</code>';
     const reveal=has&&r.secret?'<button data-op="show">'+(shown.has(n)?'Hide':'Show')+'</button> ':'';
-    return '<tr data-name="'+esc(n)+'"><td class="name">'+label+note+'</td><td class="val">'+val+'</td>'
+    return head+'<tr data-name="'+esc(n)+'"><td class="name">'+label+note+'</td><td class="val">'+val+'</td>'
       +'<td><input type="'+(r.secret?'password':'text')+'" autocomplete="new-password" placeholder="'+(has?'new value':'value')+'" aria-label="'+esc(n)+' value"></td>'
       +'<td class="act">'+reveal+'<button data-op="save">Save</button> '+(has?'<button data-op="remove">Remove</button>':'')+'</td></tr>';
-  }).join(''):'<tr><td class="hint">This server declares no settings.</td></tr>';
+  }).join(''):'<tr><td class="hint">This server declares no environment variables.</td></tr>';
 }
 async function putSettings(body){
   try{
@@ -519,7 +527,7 @@ export function addPage(layout) {
     layout,
     body: `<header class="top"><div><h1>Add server</h1></div></header>
 <section class="panel">
-<p class="hint" style="margin-bottom:12px">The host downloads the repo's latest GitHub release (its <code>bundle-linux-x64.tar.gz</code> asset), reads the <code>ha-server.json</code> manifest inside it and creates the server's page. Fill in its settings there and it starts. Private repos need the GitHub token on the <a href="host">Host</a> page.</p>
+<p class="hint" style="margin-bottom:12px">The host downloads the repo's latest GitHub release (its <code>bundle-linux-x64.tar.gz</code> asset), reads the <code>ha-server.json</code> manifest inside it and creates the server's page. Fill in its environment variables there and it starts. Private repos need the GitHub token on the <a href="host">Host</a> page.</p>
 <form id="addf" autocomplete="off">
 <label for="repo" class="hint">GitHub repo</label>
 <input id="repo" placeholder="owner/repo or https://github.com/owner/repo" spellcheck="false" style="margin:4px 0 10px">
@@ -539,7 +547,7 @@ $('addf').addEventListener('submit',async e=>{
   try{
     const {id}=await call('POST','api/servers',{repo,autoUpdate:$('auto').checked});
     const r=await waitJob(id,p=>msg('',p.charAt(0).toUpperCase()+p.slice(1)+'...'));
-    msg('ok','Added '+r.name+' '+r.tag+'.'+(r.missing.length?' Opening its page to fill in settings.':' Starting it now.'));
+    msg('ok','Added '+r.name+' '+r.tag+'.'+(r.missing.length?' Opening its page to fill in environment variables.':' Starting it now.'));
     setTimeout(()=>location.href='server/'+encodeURIComponent(r.name),1200);
   }catch(err){msg('bad',err.message);$('go').disabled=false}
 });

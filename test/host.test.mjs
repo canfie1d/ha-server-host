@@ -62,8 +62,8 @@ function makeBundle(name, tag, { mode = 'good', required = true } = {}) {
     hostSettings: ['turso'],
     settings: required
       ? [
-          { env: 'DEMO_SECRET', label: 'Demo secret', secret: true, required: true },
-          { env: 'DEMO_URL', label: 'Demo URL', required: true, aliases: ['OLD_DEMO_URL'] },
+          { env: 'DEMO_SECRET', label: 'Demo secret', secret: true, required: true, group: 'Access' },
+          { env: 'DEMO_URL', label: 'Demo URL', required: true, aliases: ['OLD_DEMO_URL'], group: 'Access' },
         ]
       : [],
   }));
@@ -244,6 +244,9 @@ test('add a server from its repo; it waits for required settings', async () => {
   const s = await statusOf('demo');
   assert.equal(s.status, 'needs-settings');
   assert.deepEqual(s.hostnames, ['demo.example.com']);
+  const page = await panel('GET', 'server/demo');
+  assert.match(page.text, /"group":"Access"/, "the page gets each variable's group");
+  assert.match(page.text, />Environment variables<\/button>/);
   const down = await routed('demo.example.com', '/heartbeat');
   assert.equal(down.status, 503);
   const again = await panel('POST', 'api/servers', { repo: 'example/demo' });

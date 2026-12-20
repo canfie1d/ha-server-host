@@ -51,7 +51,7 @@ never restarts the add-on.
 
 ## Settings
 
-- **Server settings** are environment variables, set on each server's page and stored in the
+- **Environment variables** are set on each server's page (the Environment variables tab) and stored in the
   host's private `/data/settings.json` (0600). The manifest names them, marks which are secret and
   which are required. Secret values stay hidden until you choose Show and are only served through
   HA ingress. Saving restarts that server only.
@@ -126,7 +126,7 @@ A fuller one:
 | `database` | no | `{ "provider": "postgres", "name": "my_app" }` asks the host for a Postgres database. See [Databases](#databases). |
 | `settings` | no | Fields shown on the server's page, each passed as an environment variable. See below. |
 
-Each entry in `settings`:
+Each entry in `settings` (the key keeps its name; the host shows these as environment variables):
 
 | Key | Meaning |
 |---|---|
@@ -137,6 +137,7 @@ Each entry in `settings`:
 | `default` | Value used when none is set. |
 | `note` | Help text under the field. |
 | `aliases` | Older variable names the server also reads. A value stored under one of them counts for a required setting. |
+| `group` | Optional heading. Consecutive variables with the same `group` are listed under that heading on the Environment variables tab. Keep a group's variables together; a name that comes back later gets a second heading. Values you add yourself that the manifest does not declare are listed under "Other". |
 
 The host always sets `PORT`, `HOST`, `DATA_DIR`, `NODE_ENV`, `PATH` and `HOME`, so `env` and
 `settings` may not use those names. Unknown keys are rejected, so a typo shows up as an error on

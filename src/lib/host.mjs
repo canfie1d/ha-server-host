@@ -191,7 +191,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [], postgre
       }
     }
     dismiss(name);
-    incident({ server: name, action: `removed (settings ${keepSettings ? 'kept' : 'deleted'}, data ${keepData ? 'kept' : 'deleted'})` });
+    incident({ server: name, action: `removed (environment variables ${keepSettings ? 'kept' : 'deleted'}, data ${keepData ? 'kept' : 'deleted'})` });
     log('host', `removed ${name}`);
   }
 
@@ -225,7 +225,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [], postgre
       const settings = store.settings(name);
       const missing = bundle.manifest.settings.filter((f) => f.required && !f.default && !settings[f.env] && !f.aliases.some((a) => settings[a])).map((f) => f.env);
       if (missing.length && rec.enabled && !prior.bundleError) {
-        throw new Error(`${release.tag} needs settings that are not set: ${missing.join(', ')}. Add them on the settings list, then update again.`);
+        throw new Error(`${release.tag} needs environment variables that are not set: ${missing.join(', ')}. Add them on the server's Environment variables tab, then update again.`);
       }
       const baseline = s.usable;
       progress(`switching ${from} -> ${release.tag}`);
@@ -428,7 +428,7 @@ export function createHost({ store, notify, dismiss, reservedPorts = [], postgre
       healthPaths: s.manifest ? { heartbeat: s.manifest.health.heartbeat, health: s.manifest.health.health } : null,
       mcpPath: s.manifest?.mcp?.path || null,
       database: s.manifest?.database ? { ...s.manifest.database, ready: !!ctx.databaseEnv(s.manifest) } : null,
-      fields: s.fields().map((f) => ({ env: f.env, label: f.label, secret: f.secret, required: f.required, note: f.note, default: f.default || null, aliases: f.aliases })),
+      fields: s.fields().map((f) => ({ env: f.env, label: f.label, secret: f.secret, required: f.required, note: f.note, default: f.default || null, aliases: f.aliases, group: f.group })),
       // Plain (non-secret) values are shown outright; secret values only on request.
       settings: {
         set: Object.keys(settings).sort(),

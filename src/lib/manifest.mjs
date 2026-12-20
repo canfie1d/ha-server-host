@@ -19,7 +19,7 @@
 //   "settings": [
 //     { "env": "AUTH_SECRET", "label": "Session secret", "secret": true, "required": true },
 //     { "env": "TZ", "label": "Time zone", "default": "America/Los_Angeles" },
-//     { "env": "TURSO_DATABASE_URL", "label": "Database URL", "required": true, "aliases": ["DATABASE_URL"] }
+//     { "env": "TURSO_DATABASE_URL", "label": "Database URL", "required": true, "aliases": ["DATABASE_URL"], "group": "Database" }
 //   ]
 // }
 //
@@ -49,7 +49,7 @@ const TOP_KEYS = new Set([
   'manifestVersion', 'name', 'displayName', 'description', 'version', 'node', 'start', 'port', 'env',
   'health', 'mcp', 'hostnames', 'hostSettings', 'database', 'settings',
 ]);
-const FIELD_KEYS = new Set(['env', 'label', 'secret', 'required', 'note', 'default', 'aliases']);
+const FIELD_KEYS = new Set(['env', 'label', 'secret', 'required', 'note', 'default', 'aliases', 'group']);
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 const isStr = (v) => typeof v === 'string' && v.trim() !== '';
 const isPath = (v) => isStr(v) && v.startsWith('/') && !/\s/.test(v);
@@ -126,7 +126,7 @@ export function validateManifest(m) {
         else seen.add(f.env);
         if (!isStr(f.label)) errors.push(`${where}: "label" is required`);
         for (const k of ['secret', 'required']) if (f[k] !== undefined && typeof f[k] !== 'boolean') errors.push(`${where}: "${k}" must be true or false`);
-        for (const k of ['note', 'default']) if (f[k] !== undefined && typeof f[k] !== 'string') errors.push(`${where}: "${k}" must be a string`);
+        for (const k of ['note', 'default', 'group']) if (f[k] !== undefined && typeof f[k] !== 'string') errors.push(`${where}: "${k}" must be a string`);
         if (f.aliases !== undefined && (!Array.isArray(f.aliases) || f.aliases.some((a) => !isStr(a) || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(a) || RESERVED_ENV.has(a)))) {
           errors.push(`${where}: "aliases" must be an array of variable names`);
         }
@@ -148,6 +148,6 @@ export function normalizeManifest(m) {
     hostnames: (m.hostnames || []).map((h) => h.toLowerCase()),
     hostSettings: m.hostSettings || [],
     database: m.database ? { provider: m.database.provider, name: m.database.name || m.name.replaceAll('-', '_') } : null,
-    settings: (m.settings || []).map((f) => ({ secret: false, required: false, note: '', aliases: [], ...f })),
+    settings: (m.settings || []).map((f) => ({ secret: false, required: false, note: '', aliases: [], group: '', ...f })),
   };
 }

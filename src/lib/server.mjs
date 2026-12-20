@@ -34,7 +34,7 @@ export const STATUS_LABEL = {
   down: 'down',
   failed: 'failed',
   stopped: 'stopped',
-  'needs-settings': 'needs settings',
+  'needs-settings': 'needs environment variables',
   broken: 'no bundle',
   busy: 'working',
 };
@@ -316,7 +316,7 @@ export class ManagedServer {
     if (this.bundleError) return this.bundleError;
     if (!this.rec.enabled) return 'stopped';
     const missing = this.missing();
-    if (missing.length) return `missing settings: ${missing.join(', ')}`;
+    if (missing.length) return `missing environment variables: ${missing.join(', ')}`;
     if (this.manifest?.database && !this.ctx.databaseEnv(this.manifest)) return this.dbError || `needs database: ${this.manifest.database.provider}`;
     return '';
   }
